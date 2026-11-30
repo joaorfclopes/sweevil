@@ -21,18 +21,23 @@ async function signSessionToken(rawToken) {
 
 export async function createAdminSession() {
   const db = mongoose.connection.getClient().db();
-  const userId = new ObjectId();
-  const sessionToken = `test-admin-token-${userId.toString()}`;
+  const sessionToken = `test-admin-token-${new ObjectId().toString()}`;
 
-  await db.collection('user').insertOne({
-    _id: userId,
-    name: 'Test Admin',
-    email: 'admin@test.com',
-    emailVerified: true,
-    role: 'admin',
-    createdAt: new Date(),
-    updatedAt: new Date(),
-  });
+  const user = await db.collection('user').findOneAndUpdate(
+    { email: 'admin@test.com' },
+    {
+      $setOnInsert: {
+        _id: new ObjectId(),
+        name: 'Test Admin',
+        emailVerified: true,
+        role: 'admin',
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    },
+    { upsert: true, returnDocument: 'after' }
+  );
+  const userId = user._id;
 
   await db.collection('session').insertOne({
     _id: new ObjectId(),
