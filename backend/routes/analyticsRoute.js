@@ -6,6 +6,33 @@ const VALID_PERIODS = new Set(['1h', '24h', '7d', '14d', '30d']);
 
 const analyticsRouter = express.Router();
 
+/**
+ * @swagger
+ * /analytics/visitors:
+ *   get:
+ *     summary: Get page views for a period (admin only)
+ *     tags: [Analytics]
+ *     parameters:
+ *       - in: query
+ *         name: period
+ *         schema: { type: string, enum: [1h, 24h, 7d, 14d, 30d], default: 7d }
+ *         description: Time period for counting page views
+ *     responses:
+ *       200:
+ *         description: Page view count
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 count: { type: integer, example: 268 }
+ *       400:
+ *         description: Invalid period
+ *       503:
+ *         description: Sentry not configured
+ *       502:
+ *         description: Sentry request failed
+ */
 analyticsRouter.get(
   '/visitors',
   isAuth,
@@ -25,12 +52,12 @@ analyticsRouter.get(
 
     const url = new URL(`${SENTRY_BASE_URL}/api/0/organizations/${SENTRY_ORG}/events/`);
     url.searchParams.set('dataset', 'spans');
-    url.searchParams.set('field', 'count_unique(user.ip)');
+    url.searchParams.set('field', 'count()');
     url.searchParams.set('per_page', '50');
     url.searchParams.set('project', '-1');
-    url.searchParams.set('query', 'platform:javascript');
+    url.searchParams.set('query', 'span.op:pageload');
     url.searchParams.set('statsPeriod', period);
-    url.searchParams.set('sort', '-count_unique_user_ip');
+    url.searchParams.set('sort', '-count');
     url.searchParams.set('sampling', 'NORMAL');
 
     const response = await fetch(url.toString(), {
@@ -45,7 +72,7 @@ analyticsRouter.get(
     }
 
     const data = await response.json();
-    const count = data?.data?.[0]?.['count_unique(user.ip)'] ?? 0;
+    const count = data?.data?.[0]?.['count()'] ?? 0;
     res.json({ count });
   })
 );
