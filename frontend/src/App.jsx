@@ -10,6 +10,7 @@ import Footer from './components/Footer';
 import Navbar from './components/Navbar';
 import { USER_SIGNIN_SUCCESS, USER_SIGNOUT } from './constants/userConstants';
 import { FeaturesProvider, useFeatures } from './FeaturesContext';
+import useCanonical from './hooks/useCanonical.js';
 import { authClient } from './lib/authClient';
 import AdminScreen from './screens/AdminScreen';
 import BillingScreen from './screens/BillingScreen';
@@ -47,6 +48,7 @@ function AppContent() {
   const userSignin = useSelector((state) => state.userSignin);
   const { userInfo } = userSignin;
   const location = useLocation();
+  useCanonical(location.pathname);
   const idleTimer = useRef(null);
   const { maintenanceMode } = useFeatures();
 

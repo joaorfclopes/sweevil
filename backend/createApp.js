@@ -20,6 +20,7 @@ import geoRoute from './routes/geoRoute.js';
 import orderRoute from './routes/orderRoute.js';
 import productCategoryRoute from './routes/productCategoryRoute.js';
 import productRoute from './routes/productRoute.js';
+import sitemapRoute from './routes/sitemapRoute.js';
 import uploadRoute from './routes/uploadRoute.js';
 import userRoute from './routes/userRoute.js';
 import webhookRoute from './routes/webhookRoute.js';
@@ -187,6 +188,7 @@ export async function createApp() {
 
   const __dirname = path.resolve();
 
+  app.use('/sitemap.xml', sitemapRoute);
   app.use('/uploads', express.static(path.join(__dirname, '/uploads')));
   if (process.env.NODE_ENV === 'production') {
     app.use(express.static(path.join(__dirname, '/frontend/build'), { index: false }));
