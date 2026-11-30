@@ -6,6 +6,9 @@ const getTransporter = async () => {
   if (process.env.MAILING_SERVICE_CLIENT_ID) {
     return nodemailer.createTransport({
       service: 'gmail',
+      connectionTimeout: 10000,
+      greetingTimeout: 10000,
+      socketTimeout: 20000,
       auth: {
         type: 'OAuth2',
         user: process.env.VITE_SENDER_EMAIL_ADDRESS,
@@ -25,6 +28,9 @@ const getTransporter = async () => {
     host: 'smtp.ethereal.email',
     port: 587,
     secure: false,
+    connectionTimeout: 10000,
+    greetingTimeout: 10000,
+    socketTimeout: 20000,
     auth: { user: _etherealAccount.user, pass: _etherealAccount.pass },
   });
 };
