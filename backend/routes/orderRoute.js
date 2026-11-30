@@ -345,7 +345,7 @@ orderRouter.post(
     const paymentUrl = `${frontendUrl}/cart/order/${confirmToken}`;
     const from = `${process.env.BRAND_NAME} <${process.env.VITE_SENDER_EMAIL_ADDRESS}>`;
     const isPtOrder = createdOrder.lang === 'pt';
-    await sendMail({
+    sendMail({
       from,
       to: shippingDetails.email,
       subject: isPtOrder
@@ -356,7 +356,7 @@ orderRouter.post(
         paymentUrl,
       }),
     });
-    await sendMail({
+    sendMail({
       from,
       to: process.env.VITE_SENDER_EMAIL_ADDRESS,
       subject: `New order pending payment — ${shippingDetails.fullName}`,
@@ -765,26 +765,28 @@ orderRouter.put(
         shippingPrice: updatedOrder.shippingPrice,
         totalPrice: updatedOrder.totalPrice,
       };
-      await sendMail({
-        from,
-        to: order.shippingDetails.email,
-        subject: isPtPay
-          ? `Fez uma nova encomenda em ${process.env.BRAND_NAME}!`
-          : `Thank You for Your Order at ${process.env.BRAND_NAME}!`,
-        html: (isPtPay ? placedOrderPt : placedOrderEn)({
-          order: orderEmailData,
-          hasInvoice: !!invoicePdfBuffer,
-        }),
-        attachments: invoiceAttachment,
-      });
-      await sendMail({
-        from,
-        to: process.env.VITE_SENDER_EMAIL_ADDRESS,
-        subject: `Order paid — ${updatedOrder.shippingDetails.fullName}`,
-        html: placedOrderAdmin({ order: orderEmailData }),
-        attachments: invoiceAttachment,
-      });
-      await Order.findByIdAndUpdate(updatedOrder._id, { confirmationEmailSent: true });
+      (async () => {
+        await sendMail({
+          from,
+          to: order.shippingDetails.email,
+          subject: isPtPay
+            ? `Fez uma nova encomenda em ${process.env.BRAND_NAME}!`
+            : `Thank You for Your Order at ${process.env.BRAND_NAME}!`,
+          html: (isPtPay ? placedOrderPt : placedOrderEn)({
+            order: orderEmailData,
+            hasInvoice: !!invoicePdfBuffer,
+          }),
+          attachments: invoiceAttachment,
+        });
+        await sendMail({
+          from,
+          to: process.env.VITE_SENDER_EMAIL_ADDRESS,
+          subject: `Order paid — ${updatedOrder.shippingDetails.fullName}`,
+          html: placedOrderAdmin({ order: orderEmailData }),
+          attachments: invoiceAttachment,
+        });
+        await Order.findByIdAndUpdate(updatedOrder._id, { confirmationEmailSent: true });
+      })().catch((err) => console.error('[order] Confirmation email failed:', err.message));
     }
     Sentry.metrics.count('order.completed', 1);
     Sentry.metrics.gauge('order.amount', updatedOrder.totalPrice);
@@ -937,26 +939,28 @@ orderRouter.put(
         shippingPrice: updatedOrder.shippingPrice,
         totalPrice: updatedOrder.totalPrice,
       };
-      await sendMail({
-        from,
-        to: order.shippingDetails.email,
-        subject: isPtPay
-          ? `Fez uma nova encomenda em ${process.env.BRAND_NAME}!`
-          : `Thank You for Your Order at ${process.env.BRAND_NAME}!`,
-        html: (isPtPay ? placedOrderPt : placedOrderEn)({
-          order: orderEmailData,
-          hasInvoice: !!invoicePdfBuffer,
-        }),
-        attachments: invoiceAttachment,
-      });
-      await sendMail({
-        from,
-        to: process.env.VITE_SENDER_EMAIL_ADDRESS,
-        subject: `Order paid — ${updatedOrder.shippingDetails.fullName}`,
-        html: placedOrderAdmin({ order: orderEmailData }),
-        attachments: invoiceAttachment,
-      });
-      await Order.findByIdAndUpdate(updatedOrder._id, { confirmationEmailSent: true });
+      (async () => {
+        await sendMail({
+          from,
+          to: order.shippingDetails.email,
+          subject: isPtPay
+            ? `Fez uma nova encomenda em ${process.env.BRAND_NAME}!`
+            : `Thank You for Your Order at ${process.env.BRAND_NAME}!`,
+          html: (isPtPay ? placedOrderPt : placedOrderEn)({
+            order: orderEmailData,
+            hasInvoice: !!invoicePdfBuffer,
+          }),
+          attachments: invoiceAttachment,
+        });
+        await sendMail({
+          from,
+          to: process.env.VITE_SENDER_EMAIL_ADDRESS,
+          subject: `Order paid — ${updatedOrder.shippingDetails.fullName}`,
+          html: placedOrderAdmin({ order: orderEmailData }),
+          attachments: invoiceAttachment,
+        });
+        await Order.findByIdAndUpdate(updatedOrder._id, { confirmationEmailSent: true });
+      })().catch((err) => console.error('[order] Confirmation email failed:', err.message));
     }
     Sentry.metrics.count('order.completed', 1);
     Sentry.metrics.gauge('order.amount', updatedOrder.totalPrice);

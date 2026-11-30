@@ -523,8 +523,10 @@ bookingRouter.put(
           console.error('[booking] Failed to process invoice:', e.message);
         }
       }
-      await sendBookingEmails(updated, invoicePdfBuffer, invoiceNumber);
-      await Booking.findByIdAndUpdate(updated._id, { confirmationEmailSent: true });
+      (async () => {
+        await sendBookingEmails(updated, invoicePdfBuffer, invoiceNumber);
+        await Booking.findByIdAndUpdate(updated._id, { confirmationEmailSent: true });
+      })().catch((err) => console.error('[booking] Confirmation email failed:', err.message));
     }
     Sentry.metrics.count('booking.completed', 1);
     Sentry.metrics.gauge('booking.amount', updated.price);
