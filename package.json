@@ -38,7 +38,7 @@
     "@sentry/node": "^11.12.0",
     "@sentry/profiling-node": "^11.20.0",
     "@simplewebauthn/server": "^14.1.0",
-    "better-auth": "^1.7.27",
+    "better-auth": "^1.7.28",
     "dotenv": "^18.0.10",
     "express": "^5.3.0",
     "express-async-handler": "^1.2.0",
