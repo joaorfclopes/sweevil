@@ -37,53 +37,61 @@ const handleOrderPaid = async (paymentIntent) => {
   const pmLast =
     pmType === 'mb_way' ? pm?.billing_details?.phone?.slice(-3) || '' : pm?.card?.last4 || '';
 
-  order.isPaid = true;
-  order.paidAt = Date.now();
-  order.status = 'PAID';
-  order.paymentResult = {
-    id: paymentIntent.id,
-    status: paymentIntent.status,
-    update_time: new Date(paymentIntent.created * 1000).toISOString(),
-    email_address: paymentIntent.receipt_email || '',
-    paymentMethod: pmType,
-    paymentMethodLast: pmLast,
-  };
+  const claimed = await Order.findOneAndUpdate(
+    { _id: order._id, isPaid: false },
+    {
+      $set: {
+        isPaid: true,
+        paidAt: Date.now(),
+        status: 'PAID',
+        paymentResult: {
+          id: paymentIntent.id,
+          status: paymentIntent.status,
+          update_time: new Date(paymentIntent.created * 1000).toISOString(),
+          email_address: paymentIntent.receipt_email || '',
+          paymentMethod: pmType,
+          paymentMethodLast: pmLast,
+        },
+      },
+    },
+    { returnDocument: 'after' }
+  );
+  if (!claimed) return;
 
-  for (const item of order.orderItems) {
+  for (const item of claimed.orderItems) {
     const field = item.isClothing
       ? `countInStock.${item.size.toLowerCase()}`
       : 'countInStock.stock';
     await Product.findByIdAndUpdate(item.product, { $inc: { [field]: -item.qty } });
   }
 
-  await order.save();
   console.log(`[webhook] Order ${orderId} marked as paid`);
 
-  if (!order.confirmationEmailSent) {
+  if (!claimed.confirmationEmailSent) {
     try {
       const stripe = getStripe();
       let invoicePdfBuffer = null;
       let invoiceNumber = 'invoice';
       try {
         const customerId = expandedPi.customer;
-        const shippingCents = Math.round(order.shippingPrice * 100);
-        const tax = getTax(order.shippingDetails.country, order.itemsPrice);
+        const shippingCents = Math.round(claimed.shippingPrice * 100);
+        const tax = getTax(claimed.shippingDetails.country, claimed.itemsPrice);
         const taxCents = tax ? Math.round(tax.amount * 100) : 0;
-        const netItemsCents = Math.round(order.totalPrice * 100) - taxCents - shippingCents;
+        const netItemsCents = Math.round(claimed.totalPrice * 100) - taxCents - shippingCents;
         const invoice = await stripe.invoices.create({
           customer: customerId,
           currency: 'eur',
           collection_method: 'send_invoice',
           days_until_due: 30,
           auto_advance: false,
-          metadata: { orderId: order._id.toString() },
+          metadata: { orderId: claimed._id.toString() },
         });
         await stripe.invoiceItems.create({
           customer: customerId,
           invoice: invoice.id,
           amount: netItemsCents,
           currency: 'eur',
-          description: `Products (${order.itemsQty} item${order.itemsQty !== 1 ? 's' : ''})`,
+          description: `Products (${claimed.itemsQty} item${claimed.itemsQty !== 1 ? 's' : ''})`,
         });
         if (taxCents > 0) {
           await stripe.invoiceItems.create({
@@ -105,7 +113,7 @@ const handleOrderPaid = async (paymentIntent) => {
         const paidInvoice = await stripe.invoices.pay(invoice.id, { paid_out_of_band: true });
         if (paidInvoice.number) {
           invoiceNumber = paidInvoice.number;
-          await Order.findByIdAndUpdate(order._id, {
+          await Order.findByIdAndUpdate(claimed._id, {
             invoiceNumber: paidInvoice.number,
             stripeInvoiceId: invoice.id,
           });
@@ -123,7 +131,7 @@ const handleOrderPaid = async (paymentIntent) => {
         console.error('[webhook] Failed to process invoice:', e.message);
       }
       const from = `${process.env.BRAND_NAME} <${process.env.VITE_SENDER_EMAIL_ADDRESS}>`;
-      const isPtWebhook = order.lang === 'pt';
+      const isPtWebhook = claimed.lang === 'pt';
       const invoiceAttachment = invoicePdfBuffer
         ? [
             {
@@ -135,17 +143,17 @@ const handleOrderPaid = async (paymentIntent) => {
         : [];
       const orderEmailData = {
         invoiceNumber: invoiceNumber,
-        confirmToken: order.confirmToken,
-        orderDate: formatDate(order.createdAt.toISOString()),
-        shippingDetails: order.shippingDetails,
-        orderItems: order.orderItems,
-        itemsPrice: order.itemsPrice,
-        shippingPrice: order.shippingPrice,
-        totalPrice: order.totalPrice,
+        confirmToken: claimed.confirmToken,
+        orderDate: formatDate(claimed.createdAt.toISOString()),
+        shippingDetails: claimed.shippingDetails,
+        orderItems: claimed.orderItems,
+        itemsPrice: claimed.itemsPrice,
+        shippingPrice: claimed.shippingPrice,
+        totalPrice: claimed.totalPrice,
       };
       await sendMail({
         from,
-        to: order.shippingDetails.email,
+        to: claimed.shippingDetails.email,
         subject: isPtWebhook
           ? `Fez uma nova encomenda em ${process.env.BRAND_NAME}!`
           : `Thank You for Your Order at ${process.env.BRAND_NAME}!`,
@@ -158,11 +166,11 @@ const handleOrderPaid = async (paymentIntent) => {
       await sendMail({
         from,
         to: process.env.VITE_SENDER_EMAIL_ADDRESS,
-        subject: `Order paid — ${order.shippingDetails.fullName}`,
+        subject: `Order paid — ${claimed.shippingDetails.fullName}`,
         html: placedOrderAdmin({ order: orderEmailData }),
         attachments: invoiceAttachment,
       });
-      await Order.findByIdAndUpdate(order._id, { confirmationEmailSent: true });
+      await Order.findByIdAndUpdate(claimed._id, { confirmationEmailSent: true });
       console.log(`[webhook] Confirmation email sent for order ${orderId}`);
     } catch (e) {
       Sentry.captureException(e);
@@ -176,27 +184,35 @@ const handleBookingPaid = async (paymentIntent) => {
   const booking = await Booking.findById(bookingId);
   if (!booking || booking.isPaid) return;
 
-  booking.isPaid = true;
-  booking.paidAt = Date.now();
-  booking.status = 'CONFIRMED';
-  booking.paymentResult = {
-    id: paymentIntent.id,
-    status: paymentIntent.status,
-    update_time: new Date(paymentIntent.created * 1000).toISOString(),
-  };
+  const claimed = await Booking.findOneAndUpdate(
+    { _id: booking._id, isPaid: false },
+    {
+      $set: {
+        isPaid: true,
+        paidAt: Date.now(),
+        status: 'CONFIRMED',
+        paymentResult: {
+          id: paymentIntent.id,
+          status: paymentIntent.status,
+          update_time: new Date(paymentIntent.created * 1000).toISOString(),
+        },
+      },
+    },
+    { returnDocument: 'after' }
+  );
+  if (!claimed) return;
 
-  const updated = await booking.save();
   console.log(`[webhook] Booking ${bookingId} marked as confirmed`);
 
-  if (!booking.confirmationEmailSent) {
+  if (!claimed.confirmationEmailSent) {
     try {
       const stripe = getStripe();
       let invoicePdfBuffer = null;
       let invoiceNumber = 'invoice';
-      if (booking.stripeInvoiceId) {
+      if (claimed.stripeInvoiceId) {
         try {
-          await stripe.invoices.pay(booking.stripeInvoiceId, { paid_out_of_band: true });
-          const paidInvoice = await stripe.invoices.retrieve(booking.stripeInvoiceId);
+          await stripe.invoices.pay(claimed.stripeInvoiceId, { paid_out_of_band: true });
+          const paidInvoice = await stripe.invoices.retrieve(claimed.stripeInvoiceId);
           if (paidInvoice.number) invoiceNumber = paidInvoice.number;
           if (paidInvoice.invoice_pdf) {
             const pdfUrl = new URL(paidInvoice.invoice_pdf);
@@ -211,8 +227,8 @@ const handleBookingPaid = async (paymentIntent) => {
           console.error('[webhook] Failed to process booking invoice:', e.message);
         }
       }
-      await sendBookingEmails(updated, invoicePdfBuffer, invoiceNumber);
-      await Booking.findByIdAndUpdate(booking._id, { confirmationEmailSent: true });
+      await sendBookingEmails(claimed, invoicePdfBuffer, invoiceNumber);
+      await Booking.findByIdAndUpdate(claimed._id, { confirmationEmailSent: true });
       console.log(`[webhook] Confirmation email sent for booking ${bookingId}`);
     } catch (e) {
       Sentry.captureException(e);

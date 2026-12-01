@@ -492,24 +492,37 @@ bookingRouter.put(
       return res.status(402).json({ message: 'Amount mismatch' });
     }
 
-    booking.isPaid = true;
-    booking.paidAt = Date.now();
-    booking.status = 'CONFIRMED';
-    booking.paymentResult = {
-      id: paymentIntent.id,
-      status: paymentIntent.status,
-      update_time: new Date(paymentIntent.created * 1000).toISOString(),
-      invoiceId: booking.stripeInvoiceId || null,
-    };
-    const updated = await booking.save();
+    const claimed = await Booking.findOneAndUpdate(
+      { _id: booking._id, isPaid: false },
+      {
+        $set: {
+          isPaid: true,
+          paidAt: Date.now(),
+          status: 'CONFIRMED',
+          paymentResult: {
+            id: paymentIntent.id,
+            status: paymentIntent.status,
+            update_time: new Date(paymentIntent.created * 1000).toISOString(),
+            invoiceId: booking.stripeInvoiceId || null,
+          },
+        },
+      },
+      { returnDocument: 'after' }
+    );
+    if (!claimed) {
+      return res.json({
+        message: 'Booking confirmed',
+        booking: await Booking.findById(booking._id),
+      });
+    }
 
-    if (!updated.confirmationEmailSent) {
+    if (!claimed.confirmationEmailSent) {
       let invoicePdfBuffer = null;
       let invoiceNumber = 'invoice';
-      if (booking.stripeInvoiceId) {
+      if (claimed.stripeInvoiceId) {
         try {
-          await getStripe().invoices.pay(booking.stripeInvoiceId, { paid_out_of_band: true });
-          const paidInvoice = await getStripe().invoices.retrieve(booking.stripeInvoiceId);
+          await getStripe().invoices.pay(claimed.stripeInvoiceId, { paid_out_of_band: true });
+          const paidInvoice = await getStripe().invoices.retrieve(claimed.stripeInvoiceId);
           if (paidInvoice.number) invoiceNumber = paidInvoice.number;
           if (paidInvoice.invoice_pdf) {
             const pdfUrl = new URL(paidInvoice.invoice_pdf);
@@ -524,17 +537,17 @@ bookingRouter.put(
         }
       }
       (async () => {
-        await sendBookingEmails(updated, invoicePdfBuffer, invoiceNumber);
-        await Booking.findByIdAndUpdate(updated._id, { confirmationEmailSent: true });
+        await sendBookingEmails(claimed, invoicePdfBuffer, invoiceNumber);
+        await Booking.findByIdAndUpdate(claimed._id, { confirmationEmailSent: true });
       })().catch((err) => console.error('[booking] Confirmation email failed:', err.message));
     }
     Sentry.metrics.count('booking.completed', 1);
-    Sentry.metrics.gauge('booking.amount', updated.price);
+    Sentry.metrics.gauge('booking.amount', claimed.price);
     console.log(
-      `[booking] Booking ${updated._id} confirmed — ${updated.slot} on ${updated.date.toISOString().split('T')[0]} for ${updated.guestInfo.email}`
+      `[booking] Booking ${claimed._id} confirmed — ${claimed.slot} on ${claimed.date.toISOString().split('T')[0]} for ${claimed.guestInfo.email}`
     );
 
-    res.json({ message: 'Booking confirmed', booking: updated });
+    res.json({ message: 'Booking confirmed', booking: claimed });
   })
 );
 

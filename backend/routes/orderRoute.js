@@ -661,52 +661,61 @@ orderRouter.put(
       return res.status(402).json({ message: 'Payment amount does not match order total' });
     }
 
-    order.isPaid = true;
-    order.paidAt = Date.now();
-    order.status = 'PAID';
-    order.paymentResult = {
-      id: paymentIntent.id,
-      status: paymentIntent.status,
-      update_time: new Date(paymentIntent.created * 1000).toISOString(),
-      email_address: paymentIntent.receipt_email || '',
-      invoiceId: null,
-      paymentMethod: pmType,
-      paymentMethodLast: pmLast,
-    };
+    const claimed = await Order.findOneAndUpdate(
+      { _id: order._id, isPaid: false },
+      {
+        $set: {
+          isPaid: true,
+          paidAt: Date.now(),
+          status: 'PAID',
+          paymentResult: {
+            id: paymentIntent.id,
+            status: paymentIntent.status,
+            update_time: new Date(paymentIntent.created * 1000).toISOString(),
+            email_address: paymentIntent.receipt_email || '',
+            invoiceId: null,
+            paymentMethod: pmType,
+            paymentMethodLast: pmLast,
+          },
+        },
+      },
+      { returnDocument: 'after' }
+    );
+    if (!claimed) {
+      return res.status(400).json({ message: 'Order already paid' });
+    }
 
-    for (const item of order.orderItems) {
+    for (const item of claimed.orderItems) {
       const field = item.isClothing
         ? `countInStock.${item.size.toLowerCase()}`
         : 'countInStock.stock';
       await Product.findByIdAndUpdate(item.product, { $inc: { [field]: -item.qty } });
     }
 
-    const updatedOrder = await order.save();
-
-    if (!updatedOrder.confirmationEmailSent) {
+    if (!claimed.confirmationEmailSent) {
       let invoicePdfBuffer = null;
       let invoiceNumber = 'invoice';
       try {
         const stripe = getStripe();
         const customerId = paymentIntent.customer;
-        const shippingCents = Math.round(updatedOrder.shippingPrice * 100);
-        const tax = getTax(updatedOrder.shippingDetails.country, updatedOrder.itemsPrice);
+        const shippingCents = Math.round(claimed.shippingPrice * 100);
+        const tax = getTax(claimed.shippingDetails.country, claimed.itemsPrice);
         const taxCents = tax ? Math.round(tax.amount * 100) : 0;
-        const netItemsCents = Math.round(updatedOrder.totalPrice * 100) - taxCents - shippingCents;
+        const netItemsCents = Math.round(claimed.totalPrice * 100) - taxCents - shippingCents;
         const invoice = await stripe.invoices.create({
           customer: customerId,
           currency: 'eur',
           collection_method: 'send_invoice',
           days_until_due: 30,
           auto_advance: false,
-          metadata: { orderId: updatedOrder._id.toString() },
+          metadata: { orderId: claimed._id.toString() },
         });
         await stripe.invoiceItems.create({
           customer: customerId,
           invoice: invoice.id,
           amount: netItemsCents,
           currency: 'eur',
-          description: `Products (${updatedOrder.itemsQty} item${updatedOrder.itemsQty !== 1 ? 's' : ''})`,
+          description: `Products (${claimed.itemsQty} item${claimed.itemsQty !== 1 ? 's' : ''})`,
         });
         if (taxCents > 0) {
           await stripe.invoiceItems.create({
@@ -728,7 +737,7 @@ orderRouter.put(
         const paidInvoice = await stripe.invoices.pay(invoice.id, { paid_out_of_band: true });
         if (paidInvoice.number) {
           invoiceNumber = paidInvoice.number;
-          await Order.findByIdAndUpdate(updatedOrder._id, {
+          await Order.findByIdAndUpdate(claimed._id, {
             invoiceNumber: paidInvoice.number,
             stripeInvoiceId: invoice.id,
           });
@@ -745,7 +754,7 @@ orderRouter.put(
         console.error('[order] Failed to process invoice:', e.message);
       }
       const from = `${process.env.BRAND_NAME} <${process.env.VITE_SENDER_EMAIL_ADDRESS}>`;
-      const isPtPay = updatedOrder.lang === 'pt';
+      const isPtPay = claimed.lang === 'pt';
       const invoiceAttachment = invoicePdfBuffer
         ? [
             {
@@ -757,18 +766,18 @@ orderRouter.put(
         : [];
       const orderEmailData = {
         invoiceNumber: invoiceNumber,
-        confirmToken: updatedOrder.confirmToken,
-        orderDate: formatDate(updatedOrder.createdAt.toISOString()),
-        shippingDetails: updatedOrder.shippingDetails,
-        orderItems: updatedOrder.orderItems,
-        itemsPrice: updatedOrder.itemsPrice,
-        shippingPrice: updatedOrder.shippingPrice,
-        totalPrice: updatedOrder.totalPrice,
+        confirmToken: claimed.confirmToken,
+        orderDate: formatDate(claimed.createdAt.toISOString()),
+        shippingDetails: claimed.shippingDetails,
+        orderItems: claimed.orderItems,
+        itemsPrice: claimed.itemsPrice,
+        shippingPrice: claimed.shippingPrice,
+        totalPrice: claimed.totalPrice,
       };
       (async () => {
         await sendMail({
           from,
-          to: order.shippingDetails.email,
+          to: claimed.shippingDetails.email,
           subject: isPtPay
             ? `Fez uma nova encomenda em ${process.env.BRAND_NAME}!`
             : `Thank You for Your Order at ${process.env.BRAND_NAME}!`,
@@ -781,17 +790,17 @@ orderRouter.put(
         await sendMail({
           from,
           to: process.env.VITE_SENDER_EMAIL_ADDRESS,
-          subject: `Order paid — ${updatedOrder.shippingDetails.fullName}`,
+          subject: `Order paid — ${claimed.shippingDetails.fullName}`,
           html: placedOrderAdmin({ order: orderEmailData }),
           attachments: invoiceAttachment,
         });
-        await Order.findByIdAndUpdate(updatedOrder._id, { confirmationEmailSent: true });
+        await Order.findByIdAndUpdate(claimed._id, { confirmationEmailSent: true });
       })().catch((err) => console.error('[order] Confirmation email failed:', err.message));
     }
     Sentry.metrics.count('order.completed', 1);
-    Sentry.metrics.gauge('order.amount', updatedOrder.totalPrice);
+    Sentry.metrics.gauge('order.amount', claimed.totalPrice);
     console.log(
-      `[order] Order ${updatedOrder._id} paid — €${updatedOrder.totalPrice} for ${updatedOrder.shippingDetails.email}`
+      `[order] Order ${claimed._id} paid — €${claimed.totalPrice} for ${claimed.shippingDetails.email}`
     );
 
     const {
@@ -799,7 +808,7 @@ orderRouter.put(
       confirmToken: _ct,
       confirmTokenExpiresAt: _cte,
       ...paidOrderData
-    } = updatedOrder.toObject();
+    } = claimed.toObject();
     res.send({ message: 'Order paid', order: paidOrderData });
   })
 );
@@ -835,52 +844,61 @@ orderRouter.put(
       return res.status(402).json({ message: 'Payment amount does not match order total' });
     }
 
-    order.isPaid = true;
-    order.paidAt = Date.now();
-    order.status = 'PAID';
-    order.paymentResult = {
-      id: paymentIntent.id,
-      status: paymentIntent.status,
-      update_time: new Date(paymentIntent.created * 1000).toISOString(),
-      email_address: paymentIntent.receipt_email || '',
-      invoiceId: null,
-      paymentMethod: pmType,
-      paymentMethodLast: pmLast,
-    };
+    const claimed = await Order.findOneAndUpdate(
+      { _id: order._id, isPaid: false },
+      {
+        $set: {
+          isPaid: true,
+          paidAt: Date.now(),
+          status: 'PAID',
+          paymentResult: {
+            id: paymentIntent.id,
+            status: paymentIntent.status,
+            update_time: new Date(paymentIntent.created * 1000).toISOString(),
+            email_address: paymentIntent.receipt_email || '',
+            invoiceId: null,
+            paymentMethod: pmType,
+            paymentMethodLast: pmLast,
+          },
+        },
+      },
+      { returnDocument: 'after' }
+    );
+    if (!claimed) {
+      return res.status(400).json({ message: 'Order already paid' });
+    }
 
-    for (const item of order.orderItems) {
+    for (const item of claimed.orderItems) {
       const field = item.isClothing
         ? `countInStock.${item.size.toLowerCase()}`
         : 'countInStock.stock';
       await Product.findByIdAndUpdate(item.product, { $inc: { [field]: -item.qty } });
     }
 
-    const updatedOrder = await order.save();
-
-    if (!updatedOrder.confirmationEmailSent) {
+    if (!claimed.confirmationEmailSent) {
       let invoicePdfBuffer = null;
       let invoiceNumber = 'invoice';
       try {
         const stripe = getStripe();
         const customerId = paymentIntent.customer;
-        const shippingCents = Math.round(updatedOrder.shippingPrice * 100);
-        const tax = getTax(updatedOrder.shippingDetails.country, updatedOrder.itemsPrice);
+        const shippingCents = Math.round(claimed.shippingPrice * 100);
+        const tax = getTax(claimed.shippingDetails.country, claimed.itemsPrice);
         const taxCents = tax ? Math.round(tax.amount * 100) : 0;
-        const netItemsCents = Math.round(updatedOrder.totalPrice * 100) - taxCents - shippingCents;
+        const netItemsCents = Math.round(claimed.totalPrice * 100) - taxCents - shippingCents;
         const invoice = await stripe.invoices.create({
           customer: customerId,
           currency: 'eur',
           collection_method: 'send_invoice',
           days_until_due: 30,
           auto_advance: false,
-          metadata: { orderId: updatedOrder._id.toString() },
+          metadata: { orderId: claimed._id.toString() },
         });
         await stripe.invoiceItems.create({
           customer: customerId,
           invoice: invoice.id,
           amount: netItemsCents,
           currency: 'eur',
-          description: `Products (${updatedOrder.itemsQty} item${updatedOrder.itemsQty !== 1 ? 's' : ''})`,
+          description: `Products (${claimed.itemsQty} item${claimed.itemsQty !== 1 ? 's' : ''})`,
         });
         if (taxCents > 0) {
           await stripe.invoiceItems.create({
@@ -902,7 +920,7 @@ orderRouter.put(
         const paidInvoice = await stripe.invoices.pay(invoice.id, { paid_out_of_band: true });
         if (paidInvoice.number) {
           invoiceNumber = paidInvoice.number;
-          await Order.findByIdAndUpdate(updatedOrder._id, {
+          await Order.findByIdAndUpdate(claimed._id, {
             invoiceNumber: paidInvoice.number,
             stripeInvoiceId: invoice.id,
           });
@@ -919,7 +937,7 @@ orderRouter.put(
         console.error('[order] Failed to process invoice:', e.message);
       }
       const from = `${process.env.BRAND_NAME} <${process.env.VITE_SENDER_EMAIL_ADDRESS}>`;
-      const isPtPay = updatedOrder.lang === 'pt';
+      const isPtPay = claimed.lang === 'pt';
       const invoiceAttachment = invoicePdfBuffer
         ? [
             {
@@ -931,18 +949,18 @@ orderRouter.put(
         : [];
       const orderEmailData = {
         invoiceNumber: invoiceNumber,
-        confirmToken: updatedOrder.confirmToken,
-        orderDate: formatDate(updatedOrder.createdAt.toISOString()),
-        shippingDetails: updatedOrder.shippingDetails,
-        orderItems: updatedOrder.orderItems,
-        itemsPrice: updatedOrder.itemsPrice,
-        shippingPrice: updatedOrder.shippingPrice,
-        totalPrice: updatedOrder.totalPrice,
+        confirmToken: claimed.confirmToken,
+        orderDate: formatDate(claimed.createdAt.toISOString()),
+        shippingDetails: claimed.shippingDetails,
+        orderItems: claimed.orderItems,
+        itemsPrice: claimed.itemsPrice,
+        shippingPrice: claimed.shippingPrice,
+        totalPrice: claimed.totalPrice,
       };
       (async () => {
         await sendMail({
           from,
-          to: order.shippingDetails.email,
+          to: claimed.shippingDetails.email,
           subject: isPtPay
             ? `Fez uma nova encomenda em ${process.env.BRAND_NAME}!`
             : `Thank You for Your Order at ${process.env.BRAND_NAME}!`,
@@ -955,20 +973,20 @@ orderRouter.put(
         await sendMail({
           from,
           to: process.env.VITE_SENDER_EMAIL_ADDRESS,
-          subject: `Order paid — ${updatedOrder.shippingDetails.fullName}`,
+          subject: `Order paid — ${claimed.shippingDetails.fullName}`,
           html: placedOrderAdmin({ order: orderEmailData }),
           attachments: invoiceAttachment,
         });
-        await Order.findByIdAndUpdate(updatedOrder._id, { confirmationEmailSent: true });
+        await Order.findByIdAndUpdate(claimed._id, { confirmationEmailSent: true });
       })().catch((err) => console.error('[order] Confirmation email failed:', err.message));
     }
     Sentry.metrics.count('order.completed', 1);
-    Sentry.metrics.gauge('order.amount', updatedOrder.totalPrice);
+    Sentry.metrics.gauge('order.amount', claimed.totalPrice);
     console.log(
-      `[order] Order ${updatedOrder._id} paid — €${updatedOrder.totalPrice} for ${updatedOrder.shippingDetails.email}`
+      `[order] Order ${claimed._id} paid — €${claimed.totalPrice} for ${claimed.shippingDetails.email}`
     );
 
-    res.send({ message: 'Order paid', order: updatedOrder });
+    res.send({ message: 'Order paid', order: claimed });
   })
 );
 

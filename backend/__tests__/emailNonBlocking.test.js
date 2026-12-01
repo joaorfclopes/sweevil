@@ -41,6 +41,52 @@ afterAll(async () => {
 });
 
 describe('Email delivery', () => {
+  it.each([
+    'omits stale Gmail access tokens',
+    'times out pending sends',
+    'returns true on success',
+  ])('%s', async (scenario) => {
+    const previousClientId = process.env.MAILING_SERVICE_CLIENT_ID;
+    const previousAccessToken = process.env.MAILING_SERVICE_ACCESS_TOKEN;
+    const previousDisableEmails = process.env.DISABLE_EMAILS;
+    process.env.MAILING_SERVICE_CLIENT_ID = 'test-client';
+    process.env.MAILING_SERVICE_ACCESS_TOKEN = 'expired-token';
+    process.env.DISABLE_EMAILS = 'false';
+    createTransport.mockClear();
+    if (scenario === 'times out pending sends') {
+      jest.useFakeTimers();
+      createTransport.mockReturnValueOnce({ sendMail: jest.fn(() => new Promise(() => {})) });
+    }
+
+    try {
+      let result;
+      const sending = realSendMail({ to: 'test@example.com', subject: 'Test', text: 'Test' }).then(
+        (value) => {
+          result = value;
+        }
+      );
+      if (scenario === 'times out pending sends') {
+        await jest.advanceTimersByTimeAsync(59999);
+        expect(result).toBeUndefined();
+        await jest.advanceTimersByTimeAsync(1);
+        expect(result).toBe(false);
+      }
+      await sending;
+      if (scenario === 'omits stale Gmail access tokens') {
+        expect(createTransport.mock.calls[0][0].auth).not.toHaveProperty('accessToken');
+      }
+      if (scenario === 'returns true on success') expect(result).toBe(true);
+    } finally {
+      jest.useRealTimers();
+      if (previousClientId === undefined) delete process.env.MAILING_SERVICE_CLIENT_ID;
+      else process.env.MAILING_SERVICE_CLIENT_ID = previousClientId;
+      if (previousAccessToken === undefined) delete process.env.MAILING_SERVICE_ACCESS_TOKEN;
+      else process.env.MAILING_SERVICE_ACCESS_TOKEN = previousAccessToken;
+      if (previousDisableEmails === undefined) delete process.env.DISABLE_EMAILS;
+      else process.env.DISABLE_EMAILS = previousDisableEmails;
+    }
+  });
+
   it('saves and responds to a new order while both emails remain pending', async () => {
     const shippingDetails = {
       email: 'test@example.com',

@@ -25,6 +25,12 @@ Always follow the existing Express route pattern:
 
 ---
 
+## Stripe CLI
+
+In this project, every `stripe` CLI command uses the Sweevil account profile: `stripe --project-name sweevil ...` (add `--live` for live data). Never run `stripe` without `--project-name sweevil` here; the default profile is a different account. Read-only commands only, unless I ask for a change.
+
+---
+
 ## Testing — TDD Required
 
 For **every** new feature or bugfix:
