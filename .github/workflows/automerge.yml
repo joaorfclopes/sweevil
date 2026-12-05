@@ -1,0 +1,97 @@
+name: automerge
+
+on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+  pull_request_target:
+    types: [labeled]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+  checks: read
+  statuses: read
+  issues: read
+
+concurrency:
+  group: automerge
+  cancel-in-progress: false
+
+jobs:
+  automerge:
+    if: github.event_name != 'pull_request_target' || github.event.label.name == 'automerge'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_REPO: ${{ github.repository }}
+      OWNER: ${{ github.repository_owner }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - shell: bash
+        run: |
+          set -euo pipefail
+
+          prs=$(gh pr list --state open --label automerge --json number,headRefOid,isDraft,isCrossRepository,mergeable,author --limit 50)
+          merged=0
+          while IFS= read -r pr; do
+            number=$(jq -r '.number' <<< "$pr")
+            sha=$(jq -r '.headRefOid' <<< "$pr")
+
+            if [ "$(jq -r '.isDraft' <<< "$pr")" = "true" ]; then
+              echo "::notice::PR #$number skipped: draft."
+              continue
+            fi
+            if [ "$(jq -r '.isCrossRepository' <<< "$pr")" = "true" ]; then
+              echo "::notice::PR #$number skipped: cross-repository PR."
+              continue
+            fi
+            if [ "$(jq -r '.author.login' <<< "$pr")" != "$OWNER" ]; then
+              echo "::notice::PR #$number skipped: PR author is not the repository owner."
+              continue
+            fi
+
+            events=$(gh api --paginate --slurp "repos/$GH_REPO/issues/$number/events?per_page=100")
+            if [ "$(jq -r '[.[][] | select(.event == "labeled" and .label.name == "automerge")] | last | .actor.login' <<< "$events")" != "$OWNER" ]; then
+              echo "::notice::PR #$number skipped: last automerge labeller is not the repository owner."
+              continue
+            fi
+
+            commits=$(gh api --paginate --slurp "repos/$GH_REPO/pulls/$number/commits?per_page=100")
+            if [ "$(jq -r --arg owner "$OWNER" 'all(.[][]; .author.login == $owner)' <<< "$commits")" != "true" ]; then
+              echo "::notice::PR #$number skipped: a commit author is not the repository owner."
+              continue
+            fi
+
+            checks=$(gh api --paginate --slurp "repos/$GH_REPO/commits/$sha/check-runs?filter=latest&per_page=100")
+            if [ "$(jq -r 'all(.[].check_runs[] | select(.name != "automerge"); .status == "completed" and (.conclusion == "success" or .conclusion == "skipped" or .conclusion == "neutral"))' <<< "$checks")" != "true" ]; then
+              echo "::notice::PR #$number skipped: checks are pending or unsuccessful."
+              continue
+            fi
+            if [ "$(jq -r 'any(.[].check_runs[]; .name == "check" and .conclusion == "success")' <<< "$checks")" != "true" ]; then
+              echo "::notice::PR #$number skipped: required check has not succeeded."
+              continue
+            fi
+
+            status=$(gh api "repos/$GH_REPO/commits/$sha/status")
+            if [ "$(jq -r '.state == "success" or .total_count == 0' <<< "$status")" != "true" ]; then
+              echo "::notice::PR #$number skipped: commit status is pending or unsuccessful."
+              continue
+            fi
+            if [ "$(jq -r '.mergeable' <<< "$pr")" != "MERGEABLE" ]; then
+              echo "::notice::PR #$number skipped: PR is not mergeable."
+              continue
+            fi
+
+            if gh pr merge "$number" --merge --delete-branch --match-head-commit "$sha"; then
+              merged=$((merged + 1))
+            else
+              echo "::warning::PR #$number could not be merged."
+            fi
+          done < <(jq -c '.[]' <<< "$prs")
+
+          if [ "$merged" -gt 0 ]; then
+            gh workflow run deploy.yml --ref master
+          fi

@@ -46,3 +46,6 @@ docker/mongo-data/
 
 # Seed export data (may contain prod data)
 scripts/data
+
+# Spec Kit: the current feature of this checkout
+.specify/feature.json
