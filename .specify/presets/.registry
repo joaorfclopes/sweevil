@@ -1,0 +1,23 @@
+{
+  "schema_version": "1.0",
+  "presets": {
+    "codex-flow": {
+      "version": "1.0.0",
+      "source": "local",
+      "manifest_hash": "sha256:ffc663a64da3110651586f35dfb98353f8cd4d0a53142730eed5f3caa8c2c673",
+      "enabled": true,
+      "priority": 10,
+      "registered_commands": {
+        "claude": [
+          "speckit.implement"
+        ]
+      },
+      "registered_skills": {
+        "claude": [
+          "speckit-implement"
+        ]
+      },
+      "installed_at": "2026-12-05T00:12:08.713321+00:00"
+    }
+  }
+}
