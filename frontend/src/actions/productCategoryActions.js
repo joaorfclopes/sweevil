@@ -70,6 +70,7 @@ export const deleteProductCategory = (id) => async (dispatch) => {
     dispatch({
       type: PRODUCT_CATEGORY_DELETE_FAIL,
       payload: translateBackendMessage(error.response?.data?.message) || error.message,
+      statusCode: error.response?.status,
     });
   }
 };

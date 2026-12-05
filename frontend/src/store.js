@@ -1,4 +1,3 @@
-import * as Sentry from '@sentry/react';
 import Axios from 'axios';
 import { applyMiddleware, combineReducers, compose, createStore } from 'redux';
 import { thunk } from 'redux-thunk';
@@ -55,18 +54,7 @@ import {
   productUpdateReducer,
 } from './reducers/productReducers';
 import { userSigninReducer } from './reducers/userReducers';
-
-const sentryMiddleware = () => (next) => (action) => {
-  if (typeof action.type === 'string' && action.type.endsWith('_FAIL') && action.payload) {
-    if (action.statusCode !== 404) {
-      Sentry.captureMessage(`Redux: ${action.type}`, {
-        level: 'error',
-        extra: { payload: action.payload },
-      });
-    }
-  }
-  return next(action);
-};
+import { sentryMiddleware } from './utils/sentryMiddleware';
 
 const storedUserInfo = (() => {
   try {
