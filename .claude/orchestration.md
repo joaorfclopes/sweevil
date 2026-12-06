@@ -45,7 +45,7 @@ The generic orchestration layer reads this profile for every project fact it nee
 
 - CLI: `orca` (or `$ORCA_CLI_COMMAND` when set). The version-matched guide, `orca skills get orchestration`, only when a command fails or you need one not spelled out here.
 - Repo selector for new workspaces: `--repo name:sweevil`, base `--base-branch origin/master`.
-- New workspaces run the repo's setup hook (`npm install`, root only) beside the agent. Wait until `node_modules/.bin` exists before the first `npm` command. The hook does not install `frontend/`: run `npm --prefix frontend install --legacy-peer-deps` before the first frontend command.
+- New workspaces run the repo's setup hook (`npm install && npm --prefix frontend install --legacy-peer-deps`) beside the agent. Wait until `node_modules/.bin` exists before the first root `npm` command and `frontend/node_modules/.bin` before the first frontend command.
 - Workspace names: the unit ID in lower case (`sw-t8`), `debug-<few words>` for a debugger's own workspace. The builder renames its branch to the unit's feature branch (`git branch -m feat/<unit-id>-<slug>`) before the first commit.
 - Models: builder `claude-sonnet-5-5` at the unit's effort; Opus escalation and reviewer `claude-opus-5-5` at `high`; debugger `claude-opus-5-5`/`high` or `claude-sonnet-5-5`/`medium`; Codex as `codex-dispatch` says.
 - Subagent: `scout` (`.claude/agents/scout.md`), read-only, on Haiku (`model: haiku` in its frontmatter). One narrow question per call, with the paths to start from; treat the answer as a lead and check it. `task-flow` "Subagents" has the full rules.
