@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "sentry": {
+      "url": "https://mcp.sentry.dev/mcp",
+      "exposure": "deferred",
+      "description": "Sentry issues, events, releases"
+    },
+    "snyk": {
+      "command": "npx",
+      "args": ["-y", "snyk@latest", "mcp", "-t", "stdio"],
+      "env": { "SNYK_TOKEN": "${SNYK_TOKEN}" },
+      "exposure": "deferred",
+      "description": "Snyk dependency, code and IaC scans"
+    }
+  }
+}
