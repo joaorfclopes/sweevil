@@ -49,5 +49,5 @@ The generic orchestration layer reads this profile for every project fact it nee
 - Workspace names: the unit ID in lower case (`sw-t8`), `debug-<few words>` for a debugger's own workspace. The builder renames its branch to the unit's feature branch (`git branch -m feat/<unit-id>-<slug>`) before the first commit.
 - Models: builder `claude-sonnet-5-5` at the unit's effort; Opus escalation and reviewer `claude-opus-5-5` at `high`; debugger `claude-opus-5-5`/`high` or `claude-sonnet-5-5`/`medium`; Codex as `codex-dispatch` says.
 - Subagent: `scout` (`.claude/agents/scout.md`), read-only, on Haiku (`model: haiku` in its frontmatter). One narrow question per call, with the paths to start from; treat the answer as a lead and check it. `task-flow` "Subagents" has the full rules.
-- Context limit for `.claude/scripts/context.sh`: 200000 tokens, the same as the `.claude/settings.json` hooks (`context-guard.sh 200000 70`, `codex-thread-guard.sh 5`).
+- Context limit for `.claude/scripts/context.sh`: 200000 tokens, the same as the `.claude/settings.json` hooks (`context-guard.sh 200000 70`, which waits for two compactions, `codex-thread-guard.sh 5`).
 - Plan usage: Claude through `.claude/scripts/claude-usage.sh` (one tiny headless Haiku call, cached 10 min), Codex through `.claude/scripts/codex-usage.sh`. Both print `5h`, `weekly`, `max` used % and the `reset` epoch.

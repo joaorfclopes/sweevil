@@ -25,7 +25,7 @@ A bot's session runs in its own folder, so the repo's `CLAUDE.md`, project skill
 - Before any work on a repo, find its main checkout with `orca repo list` and read its `CLAUDE.md`, then the files your job names below, by absolute path. A skill named here is the file `.claude/skills/<name>/SKILL.md` in the repo.
 - Change files only in an Orca workspace of the repo (`orca worktree create --repo name:<repo> --name <name> --base-branch origin/main --no-parent`), never in the main checkout, and work there by absolute path.
 - Project state lives in the repo's files (the handoff and the phase spec), never in bot memory. Bot memory holds only lessons about how to work.
-- The repo's hooks do not run here: check your context with the repo's `.claude/scripts/context.sh` where a skill says to or before a long step, and act at 70% as the context guard would. Only the screenshot gate runs, from the bot folder's settings (New machine): write each screenshot line `shot.sh` prints as text in your reply before the picker, or the gate blocks it.
+- The repo's hooks do not run here: check your context with the repo's `.claude/scripts/context.sh` where a skill says to or before a long step, and act at 70% after two compactions, as the context guard would. Only the screenshot gate runs, from the bot folder's settings (New machine): write each screenshot line `shot.sh` prints as text in your reply before the picker, or the gate blocks it.
 
 ## Orchestrator
 

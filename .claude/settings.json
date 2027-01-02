@@ -25,7 +25,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "cd \"$CLAUDE_PROJECT_DIR\" && echo 'Auto-compaction happened. A task-flow builder or chat: save state and hand off now (task-flow \"Context handoff\"). The orchestrator: keep going from the files (orchestrator step 8).' && echo 'Post-compaction state (git and the latest phase handoff):' && echo \"branch: $(git branch --show-current)\" && git status --short; h=$(find specs -path 'specs/phase*/handoff.md' 2>/dev/null | sort -V); if [ -n \"$h\" ]; then f=$(grep -L '^- Not started' $h | tail -1); [ -n \"$f\" ] && awk '/^## /{p=($0==\"## Where things stand\")} p' \"$f\"; fi; true"
+            "command": "cd \"$CLAUDE_PROJECT_DIR\" && echo 'Auto-compaction happened. A task-flow builder or chat: keep going from the files; hand off only when the context guard says so (task-flow \"Context handoff\"). The orchestrator: keep going from the files (orchestrator step 8).' && echo 'Post-compaction state (git and the latest phase handoff):' && echo \"branch: $(git branch --show-current)\" && git status --short; h=$(find specs -path 'specs/phase*/handoff.md' 2>/dev/null | sort -V); if [ -n \"$h\" ]; then f=$(grep -L '^- Not started' $h | tail -1); [ -n \"$f\" ] && awk '/^## /{p=($0==\"## Where things stand\")} p' \"$f\"; fi; true"
           }
         ]
       }
